@@ -1,0 +1,2 @@
+{ "name": "AquaGames.Notifications", "rootNamespace": "AquaGames.Notifications",
+  "references": ["Unity.Notifications.Android", "Unity.Notifications.iOS"], "autoReferenced": true }
