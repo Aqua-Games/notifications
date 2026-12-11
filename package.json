@@ -1,6 +1,6 @@
 {
   "name": "com.aquagames.notifications",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "displayName": "Aqua Notifications",
   "description": "Local notifications for Android and iOS: honest scheduling rules (one per day, player's usual hour, never at night), permission flow, tap routing.",
   "unity": "6000.0",

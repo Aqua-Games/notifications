@@ -6,7 +6,7 @@ Extracted from Heartwood Guardians.
 ## Install
 Package Manager > Add package from git URL:
 
-    https://github.com/Aqua-Games/notifications.git#v1.0.0
+    https://github.com/Aqua-Games/notifications.git#v1.0.1
 
 The repo is private, so git on your machine must be signed in to GitHub.
 
