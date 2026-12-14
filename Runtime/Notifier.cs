@@ -25,6 +25,18 @@ namespace AquaGames.Notifications
         void Update();
     }
 
+    /// <summary>
+    /// A platform where a denied permission can be asked for again (Android: the system shows
+    /// its dialog once more after a single "Don't allow"; iOS never does, so the iOS notifier does not implement it).
+    /// </summary>
+    public interface IPermissionRetry
+    {
+        /// <summary>The system dialog would show again (denied once, not for good).</summary>
+        bool CanAskAgain { get; }
+        /// <summary>Asks again when the system can show its dialog, else opens the app's notification settings.</summary>
+        void RetryPermission();
+    }
+
     public static class Notifier
     {
         public static INotifier Create(NotifyConfig config)
@@ -57,11 +69,15 @@ namespace AquaGames.Notifications
     }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-    public class AndroidNotifier : INotifier
+    public class AndroidNotifier : INotifier, IPermissionRetry
     {
         const string Handled = "aqua-notif-handled";
+        const string IdExtra = "com.unity.NotificationID";    // the tap intent's note id (Unity Mobile Notifications)
+        const int LaunchedFromHistory = 0x00100000;           // Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
         readonly NotifyConfig config;
         PermissionRequest request;
+        bool settingsIfNoDialog;   // RetryPermission found no dialog to show: open the settings page
+        float requestAt;
 
         public AndroidNotifier(NotifyConfig config)
         {
@@ -89,6 +105,21 @@ namespace AquaGames.Notifications
         public void RequestPermission() => request = new PermissionRequest();
         public void CancelAll() => AndroidNotificationCenter.CancelAllNotifications(); // scheduled and in the tray
 
+        // Denied is not final on Android. One "Don't allow" leaves the system dialog available once more;
+        // after two (or with notifications blocked in the phone's Settings) only the settings page can turn them on.
+        public bool CanAskAgain => AndroidNotificationCenter.ShouldShowPermissionToPostRationale;
+
+        public void RetryPermission()
+        {
+            var status = AndroidNotificationCenter.UserPermissionToPost;
+            if (status == PermissionStatus.Allowed) return;
+            if (status == PermissionStatus.NotificationsBlockedForApp) { AndroidNotificationCenter.OpenNotificationSettings(); return; }
+            // a request the system answers at once (no dialog shown) opens the settings page instead (Update)
+            settingsIfNoDialog = !AndroidNotificationCenter.ShouldShowPermissionToPostRationale;
+            requestAt = Time.realtimeSinceStartup;
+            request = new PermissionRequest();
+        }
+
         public void Schedule(PlannedNote n)
         {
             var a = new AndroidNotification
@@ -105,10 +136,30 @@ namespace AquaGames.Notifications
             AndroidNotificationCenter.SendNotificationWithExplicitID(a, n.channel, n.Id);
         }
 
+        // The activity keeps the tap's intent until a new one arrives, so the same note id was read again on
+        // every later resume (ad closed, screen unlocked, back from Recents) and found the NEW note the last leave
+        // posted under that id. Now the id is taken out of the intent once read; an intent replayed from Recents
+        // after the process died is ignored; a note whose fire time is still ahead was never shown, so never tapped.
         public string ConsumeTappedRoute()
         {
-            var intent = AndroidNotificationCenter.GetLastNotificationIntent();
+            AndroidNotificationIntentData intent;
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var current = activity?.Call<AndroidJavaObject>("getIntent");
+                if (current == null || !current.Call<bool>("hasExtra", IdExtra)) return null;
+                bool replayed = (current.Call<int>("getFlags") & LaunchedFromHistory) != 0;
+                intent = replayed ? null : AndroidNotificationCenter.GetLastNotificationIntent();
+                current.Call("removeExtra", IdExtra);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[notifications] tapped note: " + e.Message);   // a lost route, never a crash
+                return null;
+            }
             if (intent == null) return null;
+            if (intent.Notification.FireTime > DateTime.Now.AddMinutes(1)) return null;
             var key = $"{intent.Id}:{intent.Notification.FireTime.Ticks}";
             if (PlayerPrefs.GetString(Handled, "") == key) return null;
             PlayerPrefs.SetString(Handled, key);
@@ -116,7 +167,22 @@ namespace AquaGames.Notifications
             return intent.Notification.IntentData;
         }
 
-        public void Update() { }
+        public void Update()
+        {
+            if (request == null || request.Status == PermissionStatus.RequestPending) return;
+            // Answered with no dialog shown = denied for good: open the settings page. Android still starts its invisible
+            // request screen, which pauses the game, so the answer reaches Unity 1-1.5 s after the request (measured
+            // 1.2 s on a Redmi 12, Android 15; a 1 s limit never opened the page). A dialog the player did see and
+            // declined leaves "can ask again" on, so that case never jumps to the settings page.
+            float waited = Time.realtimeSinceStartup - requestAt;
+            bool openSettings = settingsIfNoDialog && request.Status != PermissionStatus.Allowed && waited < 5f
+                                && !AndroidNotificationCenter.ShouldShowPermissionToPostRationale;
+            if (settingsIfNoDialog)
+                Debug.Log($"[notifications] permission retry: {request.Status} after {waited:0.0} s, settings page: {openSettings}");
+            request = null;
+            settingsIfNoDialog = false;
+            if (openSettings) AndroidNotificationCenter.OpenNotificationSettings();
+        }
     }
 #endif
 
@@ -159,7 +225,9 @@ namespace AquaGames.Notifications
                 Identifier = "aqua-" + n.Id,
                 Title = n.title,
                 Body = n.body,
-                Data = n.route,
+                // route|fire time: a later note with the same id and route is still a new tap (ConsumeTappedRoute
+                // dedupes on the whole value and returns the route part)
+                Data = n.route + "|" + n.fire.ToUniversalTime().Ticks,
                 ShowInForeground = false,
                 ThreadIdentifier = n.channel,
                 Trigger = new iOSNotificationTimeIntervalTrigger { TimeInterval = wait, Repeats = false },
@@ -170,11 +238,15 @@ namespace AquaGames.Notifications
         {
             var n = iOSNotificationCenter.GetLastRespondedNotification();
             if (n == null) return null;
+            // Data is "route|stamp" (one stamp per posted note, so a later note of the same type and slot is a new
+            // tap; notes posted by your own code may carry the route alone); the route is the part before '|'
             var key = n.Identifier + ":" + n.Data;
             if (PlayerPrefs.GetString(Handled, "") == key) return null;
             PlayerPrefs.SetString(Handled, key);
             PlayerPrefs.Save();
-            return n.Data;
+            var data = n.Data ?? "";
+            int bar = data.IndexOf('|');
+            return bar >= 0 ? data.Substring(0, bar) : data;
         }
 
         public void Update()

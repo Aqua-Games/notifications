@@ -99,8 +99,12 @@ namespace AquaGames.Notifications
         }
 
         /// <summary>Show your own explanation card now? Call at a good moment, never on first launch.</summary>
-        public bool ShouldAsk => state.on && notifier.Permission == NotifyPermission.Unknown
-            && state.prompts < config.maxPrompts && clock().ToUnixTimeSeconds() >= state.promptAfterUnix;
+        public bool ShouldAsk => state.on && state.prompts < config.maxPrompts && clock().ToUnixTimeSeconds() >= state.promptAfterUnix
+            && CanAsk(notifier.Permission);
+
+        // never asked, or (Android) denied once while the system would still show its dialog
+        bool CanAsk(NotifyPermission p) => p == NotifyPermission.Unknown
+            || (p == NotifyPermission.Denied && notifier is IPermissionRetry r && r.CanAskAgain);
 
         /// <summary>The player's answer on your card. Only "yes" opens the OS dialog.</summary>
         public void AnswerPrompt(bool yes)
@@ -115,7 +119,8 @@ namespace AquaGames.Notifications
             store.Save(state);
         }
 
-        /// <summary>Settings switch. False = the OS permission is off; only the phone's Settings can change it.</summary>
+        /// <summary>Settings switch. False = the OS permission is off; only the phone's Settings can change it (Android
+        /// opens them when it cannot ask again).</summary>
         public bool SetEnabled(bool on)
         {
             state.on = on;
@@ -125,7 +130,10 @@ namespace AquaGames.Notifications
                 notifier.CancelAll();
                 return true;
             }
-            if (notifier.Permission == NotifyPermission.Unknown) notifier.RequestPermission();
+            var p = notifier.Permission;
+            if (p == NotifyPermission.Unknown) notifier.RequestPermission();
+            // Android asks again, or opens the app's notification settings when the system will not ask
+            else if (p == NotifyPermission.Denied && notifier is IPermissionRetry r) r.RetryPermission();
             return notifier.Permission != NotifyPermission.Denied;
         }
 

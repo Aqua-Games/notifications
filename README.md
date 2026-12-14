@@ -46,7 +46,8 @@ Requires Unity 6000.0 or newer. Tested on 6000.3.8f1.
 Applying them:
 - **replaces** the drawable resources listed in Project Settings > Mobile Notifications;
 - turns on rescheduling after a device reboot;
-- uses inexact alarms (no exact-alarm permission);
+- uses exact alarms where they need no permission (Android 11 and older) and inexact ones on Android 12+ (no
+  exact-alarm permission is declared);
 - turns off the iOS permission prompt at launch and the remote notification capability.
 
 Without a Notification Build Settings asset, your project settings are left alone and a warning is logged.
@@ -165,12 +166,18 @@ within 30 minutes of leaving counts as the same session.
 No system dialog appears at launch. `ShouldAsk` is true only when the switch is on, the system has not been asked,
 and your card was shown fewer than 2 times, at least 3 days apart. Only "Yes" opens the system dialog.
 
+On Android one "Don't allow" is not final: while the system would still show its dialog, `ShouldAsk` offers your card
+once more (same limits). `SetEnabled(true)` with the permission denied asks again, or opens the app's notification
+settings page when the system will not show its dialog any more (two refusals, or blocked in the phone's Settings).
+iOS shows its dialog only once; after that only the Settings app can change it.
+
 The package does not decide the "good moment": call `ShouldAsk` where it fits your game.
 
 ### Tap routing
 
-`route` is any string you choose. It travels with the notification and comes back once from `OnResume()` when the
-player taps it. If the player is mid-level, store it and open the screen when they reach the menu.
+`route` is any string you choose, without `|`. It travels with the notification and comes back once from
+`OnResume()` when the player taps it. If the player is mid-level, store it and open the screen when they reach the
+menu. A later resume (an ad closed, back from the app switcher) is not a second tap.
 
 ## API
 
@@ -184,7 +191,7 @@ player taps it. If the player is mid-level, store it and open the screen when th
 | `AtUsualTime(dayOffset)` | Local `DateTime` at the usual time. |
 | `PreferredMinute` | The usual time in minutes after midnight. |
 | `ShouldAsk` / `AnswerPrompt(yes)` | Your permission card. |
-| `SetEnabled(on)` / `Enabled` | Settings switch. `SetEnabled` returns false when the system permission is denied. |
+| `SetEnabled(on)` / `Enabled` | Settings switch. `SetEnabled` returns false when the system permission is denied (Android first asks again or opens the notification settings page). |
 | `Allowed` | Switch on and permission granted. |
 | `Update()` | Call every frame. |
 | `Backend` | The `INotifier` in use. |
@@ -231,7 +238,16 @@ Add a channel to `channels` before using its id in a note. Translate channel nam
 **Android**
 - Android 13 and newer ask for permission. Android 12 and older normally need none, so `ShouldAsk` stays false and
   notifications are scheduled while the switch is on.
-- Alarms are inexact: delivery can be late, more so when the phone is idle.
+- Android 12+ alarms are inexact: delivery can be up to about an hour late, more when the phone is idle. Android 11
+  and older alarms are exact.
+- Rescheduling after a reboot needs `RECEIVE_BOOT_COMPLETED` in the final manifest. Google Mobile Ads 25.x removes
+  it (`tools:node="remove"`): declare it again in the app's own (launcher) manifest with `tools:node="replace"` and
+  check the APK with `aapt2 dump permissions`. Install location must not be "prefer external".
+- The permission answer reaches the game 1-1.5 s after the request even when no dialog is shown (Android still
+  starts its invisible request screen, which pauses the game). The package allows 5 s before it treats a silent
+  refusal as "denied for good" and opens the settings page.
+- The tapped note's id is removed from the activity intent once read, and an intent replayed from Recents after the
+  app was closed is ignored.
 - Some makers (Xiaomi, Oppo, Huawei and others) stop background alarms unless the player allows autostart. No
   package can override that.
 

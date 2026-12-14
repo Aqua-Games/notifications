@@ -26,7 +26,10 @@ namespace AquaGames.Notifications.EditorTools
             Add(NotifyConfig.SmallIconId, s.smallIcon, NotificationIconType.Small);
             Add(NotifyConfig.LargeIconId, s.largeIcon, NotificationIconType.Large);
             NotificationSettings.AndroidSettings.RescheduleOnDeviceRestart = true;
-            NotificationSettings.AndroidSettings.ExactSchedulingOption = 0; // inexact: no exact-alarm permission
+            // Exact alarms where they need no permission (Android 11 and older, where an inexact alarm can come many
+            // hours late). Android 12+ would need the exact-alarm permission, which is not declared, so alarms stay
+            // inexact there (up to about an hour late: plan with that margin)
+            NotificationSettings.AndroidSettings.ExactSchedulingOption = AndroidExactSchedulingOption.ExactWhenAvailable;
             NotificationSettings.iOSSettings.RequestAuthorizationOnAppLaunch = false; // your card asks first
             NotificationSettings.iOSSettings.AddRemoteNotificationCapability = false;
             AssetDatabase.SaveAssets();
