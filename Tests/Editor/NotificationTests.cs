@@ -44,6 +44,26 @@ namespace AquaGames.Notifications.Tests
         }
 
         [Test]
+        public void EveningSlot()
+        {
+            var cfg = new NotifyConfig { eveningSlot = true };
+            PlannedNote Ev(DateTime t, int p, string title) { var n = Note(t, p, title); n.evening = true; return n; }
+            var d1 = Now.Date.AddDays(1); var d2 = d1.AddDays(1); var d3 = d2.AddDays(1);
+            var plan = NotificationPlanner.Plan(new[]
+            {
+                Note(d1.AddHours(17), 60, "daily1"), Ev(d1.AddHours(20.5), 95, "risk1"),   // 3.5 h apart: both
+                Note(d2.AddHours(19.5), 60, "daily2"), Ev(d2.AddHours(20.5), 95, "risk2"),   // 1 h apart: the higher one
+                Ev(d3.AddHours(20.5), 95, "risk3"),                                          // alone: normal slot
+                Ev(d3.AddDays(1).AddHours(15), 95, "early"), Note(d3.AddDays(1).AddHours(10), 99, "main4"),   // before 19:00: a normal note
+            }, Now, cfg);
+            CollectionAssert.AreEqual(new[] { "daily1", "risk1", "risk2", "risk3", "main4" }, plan.ConvertAll(n => n.title));
+            Assert.IsTrue(plan[1].evening); Assert.IsFalse(plan[2].evening); Assert.IsFalse(plan[3].evening);
+            Assert.AreEqual(plan[0].Id + PlannedNote.EveningIdBase, plan[1].Id);
+            var off = NotificationPlanner.Plan(new[] { Note(d1.AddHours(17), 60, "daily1"), Ev(d1.AddHours(20.5), 95, "risk1") }, Now, Config);
+            CollectionAssert.AreEqual(new[] { "risk1" }, off.ConvertAll(n => n.title));   // slot off: one a day as before
+        }
+
+        [Test]
         public void ServiceFlow()
         {
             var time = new DateTimeOffset(Now, TimeSpan.Zero);

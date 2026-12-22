@@ -146,6 +146,10 @@ For each candidate, in this order:
 2. **Too soon.** Less than 90 minutes from now is dropped.
 3. **Too far.** More than 14.5 days from now is dropped.
 4. **One per day.** Only the highest `priority` on each calendar day survives. On a tie the first one offered wins.
+5. **Optional evening note (1.1.0).** With `eveningSlot = true` in `NotifyConfig`, a candidate with `evening = true` that fires at or
+   after `eveningFromMinute` (default 19:00) competes for a second slot that day, for example "your streak ends tonight". It keeps its
+   own id (`EveningIdBase` + day). Closer than `eveningGapMinutes` (default 120) to the day's other note: only the higher priority of
+   the two stays. Alone on its day it simply takes the normal slot. Off by default: the planner then works exactly as in 1.0.x.
 
 Example, player leaves Monday 12:00:
 

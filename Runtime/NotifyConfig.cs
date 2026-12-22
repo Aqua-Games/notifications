@@ -24,6 +24,14 @@ namespace AquaGames.Notifications
         public int minDelayMinutes = 90;
         public int defaultMinute = 18 * 60 + 30;
 
+        [Header("Second note a day (off = one a day)")]
+        [Tooltip("Lets notes marked evening (for example a streak that ends tonight) come as a second note on a day.")]
+        public bool eveningSlot = false;
+        [Tooltip("An evening note must fire at or after this minute; earlier ones count as normal notes.")]
+        public int eveningFromMinute = 19 * 60;
+        [Tooltip("Closer than this to the day's other note: only the higher priority of the two is kept.")]
+        public int eveningGapMinutes = 120;
+
         [Header("Permission card")]
         public int maxPrompts = 2;
         public int daysBetweenPrompts = 3;
